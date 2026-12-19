@@ -1,0 +1,45 @@
+name: SAST
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gosec:
+    name: gosec / Security Gate
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.x'
+          cache: false
+
+      - name: Install gosec
+        run: GOBIN="$RUNNER_TEMP/sast-bin" go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0
+
+      - name: Scan and save reports
+        run: |
+          mkdir -p reports/sast
+          "$RUNNER_TEMP/sast-bin/gosec" -no-fail -fmt=json -out=reports/sast/gosec.json \
+            -stdout -verbose=sarif ./... > reports/sast/gosec.sarif
+
+      - name: Enforce Security Gate
+        run: python3 ci/sast_gate.py reports/sast/gosec.json
+
+      - name: Upload reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: gosec-reports
+          path: reports/sast/
+          if-no-files-found: warn
